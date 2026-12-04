@@ -18,7 +18,6 @@ export async function register(req, res) {
       tipo, // 'startup' ou 'investidor'
       nome_fantasia,
       tipo_investidor,
-      aceito_lgpd
     } = req.body;
 
     if (
@@ -40,9 +39,6 @@ export async function register(req, res) {
       return res.status(400).json({ mensagem: 'A senha deve ter pelo menos 8 caracteres.' });
     }
 
-    if (aceito_lgpd !== true) {
-      return res.status(400).json({ mensagem: 'É necessário aceitar os termos de uso e privacidade.' });
-    }
 
     const emailNormalizado = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNormalizado)) {
