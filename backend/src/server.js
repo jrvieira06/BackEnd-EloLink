@@ -27,7 +27,7 @@ const app = express();
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
-  'https://https://front-end-elo-link-d2f80enp1-jrvieira06.vercel.app/',
+  'https://https://front-end-elo-link-d2f80enp1-jrvieira06.vercel.app',
   'https://backend-elolink.onrender.com',
   'https://front-end-elo-link-eight.vercel.app'
   
