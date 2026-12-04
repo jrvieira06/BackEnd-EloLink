@@ -1,6 +1,6 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
-import { supabase } from '../config/supabase.js';
+import { supabase } from '../config/supabaseClient.js';
 
 function gerarToken(payload) {
   if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
@@ -11,148 +11,92 @@ function gerarToken(payload) {
 
 export async function register(req, res) {
   try {
-    const {
-      nome,
-      email,
-      senha,
-      tipo, // 'startup' ou 'investidor'
-      nome_fantasia,
-      tipo_investidor,
-      aceito_lgpd,
-    } = req.body;
+    const { nome, email, senha, tipo, nome_fantasia } = req.body;
 
-    if (
-      typeof nome !== 'string' ||
-      !nome.trim() ||
-      typeof email !== 'string' ||
-      !email.trim() ||
-      typeof senha !== 'string' ||
-      !tipo
-    ) {
-      return res.status(400).json({ mensagem: 'Nome, e-mail, senha e tipo (startup ou investidor) são obrigatórios.' });
+    if (!nome || !email || !senha || !tipo) {
+      return res.status(400).json({ mensagem: 'Informe nome, e-mail, senha e tipo.' });
     }
-
-    if (!['startup', 'investidor'].includes(tipo)) {
-      return res.status(400).json({ mensagem: 'Tipo inválido. Use "startup" ou "investidor".' });
-    }
-
-    if (senha.length < 8) {
-      return res.status(400).json({ mensagem: 'A senha deve ter pelo menos 8 caracteres.' });
-    }
-
 
     const emailNormalizado = email.trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailNormalizado)) {
-      return res.status(400).json({ mensagem: 'Informe um e-mail válido.' });
-    }
 
-    const { data: existente, error: erroBusca } = await supabase
+    const { data: usuarioExistente } = await supabase
       .from('usuarios')
       .select('id')
       .eq('email', emailNormalizado)
       .maybeSingle();
 
-    if (erroBusca) throw erroBusca;
-    if (existente) {
+    if (usuarioExistente) {
       return res.status(409).json({ mensagem: 'Este e-mail já está cadastrado.' });
     }
 
+    // 2. Criptografar a senha
     const senha_hash = await bcrypt.hash(senha, 10);
 
-    const { data: usuario, error: erroUsuario } = await supabase
+    const { data: novoUsuario, error: errorUsuario } = await supabase
       .from('usuarios')
       .insert([
-        { 
-          nome: nome.trim(), 
-          email: emailNormalizado, 
-          senha_hash, 
-          tipo, 
-          aceitou_lgpd: true,
-          status: 'ativo' }])
-      .select('id, nome, email, tipo, status, criado_em')
+        {
+          nome: nome.trim(),
+          email: emailNormalizado,
+          senha_hash, // Nome exato no Supabase
+          tipo: tipo === 'investor' ? 'investidor' : tipo,
+          status: 'ativo',
+        },
+      ])
+      .select()
       .single();
 
-    if (erroUsuario) throw erroUsuario;
+    if (errorUsuario) {
+      console.error('Erro no Supabase (usuarios):', errorUsuario);
+      return res.status(500).json({
+        mensagem: 'Erro ao cadastrar usuário.',
+        detalhe: errorUsuario.message,
+      });
+    }
 
-    let perfilId = null;
-
+    
     if (tipo === 'startup') {
-      const { data: startup, error: erroStartup } = await supabase
-        .from('startups')
-        .insert([{ usuario_id: usuario.id, nome_fantasia: nome_fantasia || nome }])
-        .select('id')
-        .single();
-
-      if (erroStartup) {
-        const { error: erroRollback } = await supabase.from('usuarios').delete().eq('id', usuario.id);
-        if (erroRollback) console.error('Falha ao remover usuário após erro no cadastro:', erroRollback);
-        throw erroStartup;
-      }
-      perfilId = startup.id;
+      await supabase.from('startups').insert([
+        {
+          usuario_id: novoUsuario.id,
+          nome_fantasia: nome_fantasia || nome.trim(),
+        },
+      ]);
     } else {
-      const { data: investidor, error: erroInvestidor } = await supabase
-        .from('investidores')
-        .insert([{ usuario_id: usuario.id, tipo_investidor: tipo_investidor || 'anjo', perfil_publico: true }])
-        .select('id')
-        .single();
-
-      if (erroInvestidor) {
-        const { error: erroRollback } = await supabase.from('usuarios').delete().eq('id', usuario.id);
-        if (erroRollback) console.error('Falha ao remover usuário após erro no cadastro:', erroRollback);
-        throw erroInvestidor;
-      }
-      perfilId = investidor.id;
+      await supabase.from('investidores').insert([
+        {
+          usuario_id: novoUsuario.id,
+        },
+      ]);
     }
 
-    if (aceito_lgpd) {
-      const { error: erroConsentimento } = await supabase.from('consentimentos_lgpd').insert([{
-        usuario_id: usuario.id,
-        tipo_consentimento: 'termos_uso_e_privacidade',
+    await supabase.from('consentimentos_lgpd').insert([
+      {
+        usuario_id: novoUsuario.id,
+        tipo_consentimento: 'termos_uso_lgpd',
         versao_termo: '1.0',
-        aceito: true
-      }]);
-      if (erroConsentimento) {
-        const tabelaPerfil = tipo === 'startup' ? 'startups' : 'investidores';
-        const { error: erroPerfilRollback } = await supabase
-          .from(tabelaPerfil)
-          .delete()
-          .eq('usuario_id', usuario.id);
-        const { error: erroUsuarioRollback } = await supabase
-          .from('usuarios')
-          .delete()
-          .eq('id', usuario.id);
-        if (erroPerfilRollback || erroUsuarioRollback) {
-          console.error('Falha ao desfazer cadastro após erro no consentimento:', {
-            erroPerfilRollback,
-            erroUsuarioRollback
-          });
-        }
-        throw erroConsentimento;
-      }
-    }
+        aceito: true,
+      },
+    ]);
 
-    const token = gerarToken({
-      id: usuario.id,
-      email: usuario.email,
-      tipo: usuario.tipo,
-      perfil_id: perfilId
-    });
+    const token = jwt.sign(
+      { id: novoUsuario.id, email: novoUsuario.email, tipo: novoUsuario.tipo },
+      process.env.JWT_SECRET || 'seu_segredo_jwt',
+      { expiresIn: '7d' }
+    );
+
+    const { senha_hash: _, ...usuarioSemSenha } = novoUsuario;
 
     return res.status(201).json({
-      mensagem: 'Cadastro realizado com sucesso',
-      user: { ...usuario, perfil_id: perfilId },
-      token
+      mensagem: 'Cadastro realizado com sucesso.',
+      token,
+      usuario: usuarioSemSenha,
     });
-
-  } catch (err) {
-    if (err?.code === '23505') {
-      return res.status(409).json({ mensagem: 'Este e-mail já está cadastrado.' });
-    }
-    console.error('Erro ao cadastrar usuário:', err);
-    return res.status(500).json({ mensagem: 'Erro ao cadastrar usuário.' });
+  } catch (error) {
+    console.error('Erro interno no registro:', error);
+    return res.status(500).json({ mensagem: 'Erro interno no servidor.' });
   }
 }
-
 export async function login(req, res) {
   try {
     const { email, senha } = req.body;
