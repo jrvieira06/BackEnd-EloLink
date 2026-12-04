@@ -27,12 +27,21 @@ const app = express();
 const allowedOrigins = [
   'http://localhost:5173',
   'http://localhost:3000',
-  'https://https://front-end-elo-link-d2f80enp1-jrvieira06.vercel.app',
+  'https://front-end-elo-link-d2f80enp1-jrvieira06.vercel.app',
   'https://backend-elolink.onrender.com',
   'https://front-end-elo-link-eight.vercel.app'
   
 ]
-(cors());
+app.use(
+  cors({
+    origin: function (origin, callback) {
+      if (!origin || allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(new Error('Origem não permitida pelo CORS.'));
+    }
+  })
+);
 app.use(express.json());
 app.use('/doc', swaggerUi.serve, swaggerUi.setup(swaggerSpec));
 app.use('/api/dashboard', dashboardRoutes);
