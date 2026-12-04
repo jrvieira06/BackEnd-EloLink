@@ -18,6 +18,7 @@ export async function register(req, res) {
       tipo, // 'startup' ou 'investidor'
       nome_fantasia,
       tipo_investidor,
+      aceito_lgpd,
     } = req.body;
 
     if (
@@ -60,7 +61,14 @@ export async function register(req, res) {
 
     const { data: usuario, error: erroUsuario } = await supabase
       .from('usuarios')
-      .insert([{ nome: nome.trim(), email: emailNormalizado, senha_hash, tipo, status: 'ativo' }])
+      .insert([
+        { 
+          nome: nome.trim(), 
+          email: emailNormalizado, 
+          senha_hash, 
+          tipo, 
+          aceitou_lgpd: true,
+          status: 'ativo' }])
       .select('id, nome, email, tipo, status, criado_em')
       .single();
 
